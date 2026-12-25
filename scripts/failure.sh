@@ -178,7 +178,7 @@ lower() {
 need_link() {
   case $1 in
     https://github.com/*/*/pull/*) ;;
-    *) fail "${bad_status:-2}" "$what: not a pull request link: $1. A link looks like https://github.com/owner/repo/pull/1" \
+    *) fail 2 "$what: not a pull request link: $1. A link looks like https://github.com/owner/repo/pull/1" \
       "give such a link" ;;
   esac
 }
