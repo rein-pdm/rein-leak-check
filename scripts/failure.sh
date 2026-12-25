@@ -5,6 +5,13 @@
 # what could not be done, its cause, the next step and the run code. It also
 # holds the steps that more than one script makes.
 #
+# A script that sets failure_name starts each line with it and the kind code.
+# bad_status (default 2) is the exit status of a check that did not run.
+#   public-post PP1: a leak was found. Exit 1.
+#   public-post PP3: an AI tell was found. Exit 1.
+#   public-post PP2: the check did not run, or a read failed. Exit 2, or the
+#   exit status of the signal that stopped it, or of an uncaught exit.
+#
 # No step reads a tool through a pipe of tools: each tool's status is checked,
 # so a tool that fails stops the script and is never read as "no match".
 
@@ -70,16 +77,18 @@ why() {
   fi
 }
 
-# say TEXT NEXT prints the one failure line.
+# say CODE TEXT NEXT prints the one failure line.
 say() {
   said=1
-  clean "$1. Next step: $2" 2000
+  clean "${failure_name:+$failure_name $1: }$2. Next step: $3" 2000
   printf '%s (run %s)\n' "$cleaned" "$run_code" >&3
 }
 
-# fail CODE TEXT [NEXT] prints the failure line and exits with CODE.
+# fail STATUS TEXT [NEXT] prints the failure line and exits with STATUS. Only a
+# leak exits 1.
 fail() {
-  say "$2" "${3:-$default_next}"
+  case $1 in 1) kind=PP1 ;; *) kind=PP2 ;; esac
+  say "$kind" "$2" "${3:-$default_next}"
   exit "$1"
 }
 
@@ -89,7 +98,7 @@ on_exit() {
   status=$1
   trap - EXIT
   if [ "$status" -ne 0 ] && [ -z "$said" ]; then
-    say "$what: a step failed: $(why "$status" "${tmp:-/nonexistent}/log")" "$default_next"
+    say PP2 "$what: a step failed: $(why "$status" "${tmp:-/nonexistent}/log")" "$default_next"
   fi
   if [ "$status" -ne 0 ] && [ -n "$copy" ]; then
     rm -f "$copy" 2>/dev/null || :
@@ -113,7 +122,7 @@ trap 'interrupted 143 TERM' TERM
 
 # The one temporary folder. errf holds the stderr of the step that runs now.
 made=$(mktemp -d 2>&1) ||
-  fail 1 "$what: no temporary folder could be made: $(first_text "$made")" \
+  fail "${bad_status:-2}" "$what: no temporary folder could be made: $(first_text "$made")" \
     "set TMPDIR to a folder you can write, then rerun it"
 tmp=$made
 errf=$tmp/err
@@ -123,7 +132,7 @@ exec 2>"$tmp/log"
 # `cmd 2>"$errf" || read_fail WHAT`.
 read_fail() {
   status=$?
-  fail 1 "could not read $1: $(why "$status" "$errf")"
+  fail "${bad_status:-2}" "could not read $1: $(why "$status" "$errf")"
 }
 
 # run_step WHY COMMAND... sets `out` to what COMMAND prints. A failure stops.
@@ -132,7 +141,7 @@ run_step() {
   shift
   out=$("$@" 2>"$errf") || {
     status=$?
-    fail 1 "$what: $step: $(why "$status" "$errf")"
+    fail "${bad_status:-2}" "$what: $step: $(why "$status" "$errf")"
   }
 }
 
@@ -143,7 +152,7 @@ filter() {
   shift 2
   out=$(printf '%s\n' "$input" | "$@" 2>"$errf") || {
     status=$?
-    fail 1 "$what: $step: $(why "$status" "$errf")"
+    fail "${bad_status:-2}" "$what: $step: $(why "$status" "$errf")"
   }
 }
 
@@ -156,7 +165,7 @@ search() {
   shift 2
   out=$(printf '%s\n' "$input" | grep -a "$@" 2>"$errf") || found=$?
   [ "$found" -le 1 ] ||
-    fail 1 "$what: a search of $step failed: $(why "$found" "$errf")"
+    fail "${bad_status:-2}" "$what: a search of $step failed: $(why "$found" "$errf")"
   return "$found"
 }
 
@@ -169,26 +178,7 @@ lower() {
 need_link() {
   case $1 in
     https://github.com/*/*/pull/*) ;;
-    *) fail 2 "$what: not a pull request link: $1. A link looks like https://github.com/owner/repo/pull/1" \
+    *) fail "${bad_status:-2}" "$what: not a pull request link: $1. A link looks like https://github.com/owner/repo/pull/1" \
       "give such a link" ;;
   esac
-}
-
-# read_blog sets blog_repo to the owner/name in blog-repo.txt, or - for none,
-# and has_blog to true or false.
-read_blog() {
-  line=$(head -n 1 "$here/blog-repo.txt" 2>"$errf") ||
-    read_fail "the blog repository setting"
-  clean "$line" 200
-  blog_repo=${cleaned:--}
-  has_blog=true
-  if [ "$blog_repo" = - ]; then
-    has_blog=false
-  fi
-}
-
-# blog_branch LINK sets `branch` to the blog branch of that pull request.
-blog_branch() {
-  branch=$(sh "$here/post-branch.sh" "$1" 2>"$errf") ||
-    read_fail "the blog branch name"
 }

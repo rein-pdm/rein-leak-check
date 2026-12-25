@@ -1,11 +1,19 @@
 #!/bin/sh
 # Fail when a public post holds a detail that must not leak. Prints "clean" and
 # the path of a neutral copy when it holds none. Otherwise it prints one line on
-# stderr that names the leak and its draft line, or the failed step, and exits 1.
-# usage: check-post.sh <draft> <pull request link> <private yes|no>
+# stderr that names the leak and its draft line and exits 1, or names the failed
+# step and exits 2. scripts/failure.sh lists the codes.
+# CHECK_TELLS may name a script that also checks the draft; its line and exit
+# status pass through.
+# usage: check-post.sh <draft> <pull request link or -> <private yes|no>
 set -euf
-what="the check did not run"
+what="the check did not run" failure_name=public-post
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+if [ ! -r "$here/failure.sh" ]; then
+  printf 'public-post PP2: %s: %s/failure.sh cannot be read. Next step: install the program again, then rerun it (run %s)\n' \
+    "$what" "$here" "${run_code:-${CLAUDE_CODE_SESSION_ID:-$$}}" >&2
+  exit 2
+fi
 . "$here/failure.sh"
 
 if [ "$#" -ne 3 ]; then
@@ -17,7 +25,8 @@ case $private in
   yes | no) ;;
   *) fail 2 "$what: the private value must be yes or no" "give yes or no" ;;
 esac
-need_link "$pr"
+# A post about a topic has no pull request: "-", for a public source only.
+[ "$pr$private" = -no ] || need_link "$pr"
 [ -s "$draft" ] || fail 2 "$what: no draft at $draft" "give the path of the draft"
 
 # leak MATCHES WHAT ends the check: the draft is kept. MATCHES is `grep -n`
@@ -123,9 +132,11 @@ if [ "$private" = yes ]; then
     leak "$out" "the private repository or owner name"
   fi
 fi
+[ -z "${CHECK_TELLS:-}" ] ||
+  sh "$CHECK_TELLS" "$draft" 2>&3 || { status=$?; said=1; exit "$status"; }
 # A neutral copy: the draft's own name holds the source repository.
-made=$(mktemp /tmp/post.XXXXXX 2>&1) ||
-  fail 1 "$what: no neutral copy could be made: $(first_text "$made")"
+made=$(mktemp "${TMPDIR:-/tmp}/post.XXXXXX" 2>&1) ||
+  fail 2 "$what: no neutral copy could be made: $(first_text "$made")"
 copy=$made
 run_step "the neutral copy could not be written" cp "$draft" "$copy"
 echo "clean $copy"
