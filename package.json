@@ -1,8 +1,8 @@
 {
   "name": "leak-check",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The leak check of a draft that may become public.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "repository": "github:tupe12334/rein-leak-check",
   "files": ["scripts/"]
